@@ -93,6 +93,7 @@ body {
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
+		<script src="coi-serviceworker.js"></script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,8 +112,8 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2307116,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-const GODOT_THREADS_ENABLED = false;
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":38029740,"index.wasm":31796946},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = true;
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
@@ -167,35 +168,36 @@ const engine = new Engine(GODOT_CONFIG);
 	});
 
 	if (missing.length !== 0) {
-		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
-			let serviceWorkerRegistrationPromise;
-			try {
-				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
-			} catch (err) {
-				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+		const isolationMissing = GODOT_THREADS_ENABLED && !window.crossOriginIsolated;
+		let swWaited = false;
+		try {
+			swWaited = window.sessionStorage.getItem('spearsCoiWaited') === '1';
+		} catch (err) {
+			swWaited = true;
+		}
+		const fail = () => {
+			if (isolationMissing) {
+				displayFailureNotice(
+					'This browser cannot run the threaded web build.\n' +
+					'The page could not be cross-origin isolated (service workers are blocked or unsupported: private mode, an in-app browser, or an old browser).\n' +
+					'Open this page in a regular window of Chrome, Edge or Firefox, or in the latest Safari.'
+				);
+			} else {
+				displayFailureNotice('Error\nThe following features required to run Godot projects on the Web are missing:\n' + missing.join('\n'));
 			}
-			// There's a chance that installing the service worker would fix the issue
-			Promise.race([
-				serviceWorkerRegistrationPromise.then((registration) => {
-					if (registration != null) {
-						return Promise.reject(new Error('Service worker already exists.'));
-					}
-					return registration;
-				}).then(() => engine.installServiceWorker()),
-				// For some reason, `getRegistration()` can stall
-				new Promise((resolve) => {
-					setTimeout(() => resolve(), 2000);
-				}),
-			]).then(() => {
-				// Reload if there was no error.
-				window.location.reload();
-			}).catch((err) => {
-				console.error('Error while registering service worker:', err);
-			});
+		};
+		if (isolationMissing && !swWaited && window.isSecureContext && 'serviceWorker' in navigator) {
+			// coi-serviceworker (loaded in <head>) registers and reloads the page by itself: give it time.
+			try {
+				window.sessionStorage.setItem('spearsCoiWaited', '1');
+			} catch (err) {
+				// Storage blocked: the wait is not remembered, the message shows after the delay.
+			}
+			setStatusNotice('Preparing the game...');
+			setStatusMode('notice');
+			setTimeout(fail, 8000);
 		} else {
-			// Display the message as usual
-			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
-			displayFailureNotice(missingMsg + missing.join('\n'));
+			fail();
 		}
 	} else {
 		setStatusMode('progress');
@@ -217,4 +219,5 @@ const engine = new Engine(GODOT_CONFIG);
 		</script>
 	</body>
 </html>
+
 
